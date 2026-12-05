@@ -1,0 +1,1 @@
+Hi, my name is Miran and I'm a computer science student at NIT Jamshedpur. I'm currently building a teleprompter that lives at the top of my screen, so I can keep natural eye contact while I present. What excites me most about this project is that it works offline, and it follows my voice word by word. In 2026, I plan to apply it to interviews and demos.

@@ -1,0 +1,3 @@
+vosk.js is the vosk-browser library (https://github.com/ccoreilly/vosk-browser), Apache License 2.0,
+which bundles a WebAssembly build of Vosk (https://github.com/alphacep/vosk-api), Apache License 2.0.
+Speech models are downloaded separately and are by Alpha Cephei, Apache License 2.0.

@@ -1,0 +1,28 @@
+{
+  "name": "notch-prompto",
+  "version": "1.0.0",
+  "description": "AI-assisted offline teleprompter for Windows that follows your voice",
+  "license": "MIT",
+  "author": "miran5624",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/miran5624/notch-prompto.git"
+  },
+  "homepage": "https://github.com/miran5624/notch-prompto",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable",
+    "test": "node test/sim.js && node test/lag.js && node test/scenarios.js"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.local.notchtracker",
+    "productName": "Notch Prompto",
+    "files": ["main.js", "preload.js", "editor.html", "overlay.html", "tracker.js", "vendor/**/*", "package.json"],
+    "win": { "target": "portable" }
+  }
+}
