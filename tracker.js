@@ -68,13 +68,16 @@
   function buildUnits(displayWords) {
     const units = []; let bracket = 0;
     displayWords.forEach((tok, wi) => {
-      let t = tok;
-      // stage directions in [brackets] are never spoken
-      const opens = (t.match(/\[/g) || []).length, closes = (t.match(/\]/g) || []).length;
-      const inside = bracket > 0 || opens > 0;
-      bracket = Math.max(0, bracket + opens - closes);
-      if (inside) return;
-      const pieces = t.split(/[-\u2013\u2014\/_]+/).filter(Boolean);
+      // stage directions in [brackets] (e.g. [slide 1], [use pointer]) are never spoken
+      let clean = '';
+      for (let i = 0; i < tok.length; i++) {
+        const ch = tok[i];
+        if (ch === '[') { bracket++; clean += ' '; continue; }
+        if (ch === ']') { if (bracket > 0) bracket--; clean += ' '; continue; }
+        if (bracket === 0) clean += ch;
+      }
+      const pieces = clean.trim().split(/[\s\-\u2013\u2014\/_]+/).filter(Boolean);
+      if (!pieces.length) return;
       const spoken = [];
       for (let piece of pieces) {
         piece = piece.replace(/^[("“‘']+|[)"”’'.,;:!?]+$/g, (m) => /^[%$]/.test(m) ? m : '');
@@ -125,6 +128,8 @@
     if (h === u) return 1;
     const L = Math.max(h.length, u.length), s = h.length >= 1 && u.length >= 1 ? 1 - lev(h, u) / L : 0;
     if (partialLast && h.length >= 3 && u.startsWith(h)) return 0.9;       // word still being spoken
+    if (h.length >= 4 && u.length >= 4 && ((u.startsWith(h) && (h.length >= 5 || h.length * 2 >= u.length)) ||
+      (h.startsWith(u) && (u.length >= 5 || u.length * 2 >= h.length)))) return 0.78; // split OOV word (e.g. "shiva" <-> "shivapreetham")
     if (h.length <= 2 || u.length <= 2) return 0;
     if (h.length === 3 || u.length === 3) return (h[0] === u[0] && pkey(h) === pkey(u)) ? 0.8 : 0;
     if (s >= 0.72) return s;
@@ -146,12 +151,12 @@
       this.pos = p; this.streams = {};
     }
     get finished() { return this.pos >= this.units.length; }
-    /* number of display words considered spoken */
+    /* number of display words considered spoken (skipping bracketed stage directions) */
     get doneWords() {
       if (this.pos >= this.units.length) return this.displayWords.length;
-      if (this.pos === 0) return 0;
+      if (this.pos === 0) return this.units[0].wi;
       const u = this.units[this.pos - 1];
-      return u.last ? u.wi + 1 : u.wi;
+      return u.last ? this.units[this.pos].wi : u.wi;
     }
     grammar() {                 // word list for a script-locked recognizer
       return Array.from(new Set(this.units.map(u => u.raw).filter(Boolean)));
@@ -178,30 +183,71 @@
       }
       return best && best.eff >= 0.55 ? best.p : -1;
     }
-    _exactRun(words, k, len, from, to) { // find consecutive exact run words[k-len+1..k] in units within [from,to)
+    _exactRun(words, k, len, from, to, fuzzy = false) { // find run words[k-len+1..k] in units within [from,to)
       const U = this.units;
       for (let p = Math.max(0, from); p + len <= Math.min(U.length, to); p++) {
         let ok = true;
-        for (let i = 0; i < len; i++) if (U[p + i].n !== words[k - len + 1 + i]) { ok = false; break; }
+        for (let i = 0; i < len; i++) {
+          const hw = words[k - len + 1 + i], uw = U[p + i].n;
+          if (hw === uw) continue;
+          if (!fuzzy || hw.length < 4 || uw.length < 4 || wordScore(hw, uw, false) < 0.78) { ok = false; break; }
+        }
         if (ok) return p;
       }
       return -1;
     }
-    _resync(words, k) {
+    _subseqResync(words, k, partialLast = false, missed = 0) {
+      // Local in-order subsequence match across OOV/[unk] gaps (e.g. "at the [mvi] lab", "the [mvi] lab")
+      const U = this.units, from = this.pos, to = Math.min(U.length, from + 20);
+      const hw = words[k];
+      for (let lastP = from; lastP < to; lastP++) {
+        const lastOk = U[lastP].n === hw || (!partialLast && hw.length >= 4 && U[lastP].n.length >= 4 && wordScore(hw, U[lastP].n, false) >= 0.78);
+        if (!lastOk) continue;
+        let matched = 1;
+        let contentMatched = (!STOP.has(hw) && hw.length >= 3) ? 1 : 0;
+        let cursor = lastP, firstP = lastP;
+        const minP = Math.max(from, lastP - 7);
+        for (let wi = k - 1; wi >= Math.max(0, k - 8) && cursor > minP; wi--) {
+          const w = words[wi];
+          for (let p = cursor - 1; p >= minP; p--) {
+            if (U[p].n === w || (w.length >= 4 && U[p].n.length >= 4 && wordScore(w, U[p].n, false) >= 0.8)) {
+              matched++;
+              if (!STOP.has(w) && w.length >= 3) contentMatched++;
+              cursor = p;
+              firstP = p;
+              break;
+            }
+          }
+        }
+        if (contentMatched >= 2 || (matched >= 3 && contentMatched >= 1)) return lastP + 1;
+        if (missed >= 1 && matched >= 2 && contentMatched >= 1 && lastP <= from + 10 && (lastP - firstP) <= 4) return lastP + 1;
+      }
+      return -1;
+    }
+    _resync(words, k, partialLast = false, missed = 0) {
       const content = (a) => a.filter(w => !STOP.has(w) && w.length >= 3).length;
       if (k >= 1) {                                   // jump forward on a confident bigram
         const bi = words.slice(k - 1, k + 1);
         if (content(bi) === 2) {
-          const p = this._exactRun(words, k, 2, this.pos, this.pos + 150);
+          const p = this._exactRun(words, k, 2, this.pos, this.pos + 150, !partialLast);
+          if (p >= 0) return p + 2;
+        }
+        // local OOV bridge: e.g. "our project", "is titled", "start with" right after unrecognized names
+        if (bi.some(w => !STOP.has(w) && w.length >= 5) && (!partialLast || words[k].length >= 5)) {
+          const p = this._exactRun(words, k, 2, this.pos, this.pos + 20, false);
           if (p >= 0) return p + 2;
         }
       }
-      if (k >= 2) {                                   // trigram: forward, or backward if they re-read a line
+      if (k >= 2) {                                   // trigram: forward (exact or fuzzy)
         const tri = words.slice(k - 2, k + 1);
         if (content(tri) >= 1) {
-          const f = this._exactRun(words, k, 3, this.pos, this.pos + 250);
+          const f = this._exactRun(words, k, 3, this.pos, this.pos + 250, !partialLast);
           if (f >= 0) return f + 3;
         }
+      }
+      if (!partialLast || (words[k].length >= 3 && !STOP.has(words[k]))) {
+        const s = this._subseqResync(words, k, partialLast, missed);
+        if (s >= 0) return s;
       }
       return -1;
     }
@@ -209,29 +255,39 @@
     feed(id, text, isFinal) {
       if (this.finished) return false;
       const words = this._tokens(text);
-      const st = this.streams[id] || (this.streams[id] = { consumed: 0 });
-      if (st.consumed > words.length) st.consumed = words.length;
+      const st = this.streams[id] || (this.streams[id] = { consumed: 0, prev: [], missed: 0 });
+      if (this.pos > 0 && /\bunk\b/i.test(text)) st.missed = Math.max(st.missed, 1);
+      if (st.consumed > words.length) st.consumed = Math.max(0, words.length - 1);
       const before = this.pos;
+      const resetMissed = () => { for (const s of Object.values(this.streams)) s.missed = 0; };
+      const hist = st.prev.length ? st.prev.concat(words) : words;
       for (let k = st.consumed; k < words.length; k++) {
         const partialLast = !isFinal && k === words.length - 1;
         let p = this._find(words[k], partialLast);
-        if (p >= 0) { this.pos = p + 1; st.consumed = k + 1; continue; }
-        // vosk sometimes splits one script word into two ("off line"): try joining
+        if (p >= 0) { this.pos = p + 1; st.consumed = k + 1; resetMissed(); continue; }
+        // vosk sometimes splits one script word into two ("off line", "sam ran", "all right"): try joining
         if (k + 1 < words.length || isFinal) {
           const joined = words[k] + (words[k + 1] || '');
           if (words[k + 1]) {
             const pj = this._find(joined, false);
-            if (pj >= 0 && wordScore(joined, this.units[pj].n, false) >= 0.85) { this.pos = pj + 1; st.consumed = k + 2; k++; continue; }
+            if (pj >= 0 && wordScore(joined, this.units[pj].n, false) >= 0.75) { this.pos = pj + 1; st.consumed = k + 2; k++; resetMissed(); continue; }
           }
         }
+        if (!partialLast || (words[k].length >= 3 && !STOP.has(words[k]))) {
+          const hk = st.prev.length + k;
+          const r = this._resync(hist, hk, partialLast, st.missed);
+          if (r >= 0) { this.pos = r; st.consumed = k + 1; resetMissed(); continue; }
+        }
         if (!partialLast) {
-          const r = this._resync(words, k);
-          if (r >= 0) this.pos = r;
           st.consumed = k + 1;
+          st.missed++;
         } else break;      // last word of a partial may still change; don't consume it yet
         if (this.finished) break;
       }
-      if (isFinal) st.consumed = 0;
+      if (isFinal) {
+        st.prev = st.prev.concat(words).slice(-8);
+        st.consumed = 0;
+      }
       return this.pos !== before;
     }
   }

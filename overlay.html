@@ -3,10 +3,22 @@
 <style>
   html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Consolas,'Cascadia Mono',monospace;user-select:none}
   #card{position:absolute;inset:0;background:#000;border-radius:0 0 24px 24px;overflow:hidden;color:#fff;
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);animation:in .35s cubic-bezier(.2,.8,.2,1)}
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);animation:in .35s cubic-bezier(.2,.8,.2,1);
+    transition:border-radius .18s ease,box-shadow .22s ease}
+  #card.corner-notch{border-radius:0 0 24px 24px}
+  #card.corner-float{border-radius:18px}
+  #card.corner-tl{border-radius:0 0 22px 0}
+  #card.corner-tr{border-radius:0 0 0 22px}
+  #card.corner-bl{border-radius:0 22px 0 0}
+  #card.corner-br{border-radius:22px 0 0 0}
+  #card.snap-flash{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
   @keyframes in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
   #top{position:absolute;left:0;right:0;top:0;height:34px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;z-index:2;
-    background:linear-gradient(#000 65%,rgba(0,0,0,0))}
+    background:linear-gradient(#000 65%,rgba(0,0,0,0));cursor:grab}
+  #top.dragging{cursor:grabbing}
+  #grip{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:30px;height:4px;border-radius:2px;
+    background:rgba(255,255,255,.2);pointer-events:none;transition:background .15s}
+  #top:hover #grip,#top.dragging #grip{background:rgba(255,255,255,.42)}
   .grp{display:flex;gap:2px;align-items:center}
   .ib{position:relative;background:none;border:0;padding:0;width:26px;height:26px;border-radius:50%;cursor:pointer;color:rgba(255,255,255,.88);
     display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s,transform .1s}
@@ -17,48 +29,110 @@
   #dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:#3a3a3c;transition:background .12s}
   #dot.live{background:#30d158}
   #view{position:absolute;left:22px;right:22px;top:34px;bottom:14px;overflow:hidden;
-    -webkit-mask-image:linear-gradient(#000 76%,transparent)}
+    -webkit-mask-image:linear-gradient(#000 76%,transparent);transition:bottom .15s ease}
   #text{line-height:1.6;text-align:left;white-space:pre-wrap;word-break:break-word;letter-spacing:.1px}
   .w{color:rgba(255,255,255,.30);transition:color .18s;cursor:pointer}
   .w.done{color:#fff}
+  .w.cue{color:rgba(255,255,255,.38);background:rgba(255,255,255,.07);border-radius:5px;padding:0 4px;font-style:italic;font-size:.85em}
+  .w.cue.done{color:rgba(255,255,255,.22);background:rgba(255,255,255,.03)}
+  #cuebar{position:absolute;left:16px;right:16px;bottom:8px;display:none;align-items:center;gap:6px;
+    padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.16);
+    color:rgba(255,255,255,.94);font-size:11.5px;line-height:1.25;max-height:38px;overflow:hidden;
+    white-space:normal;word-break:break-word;z-index:2;box-sizing:border-box;cursor:grab;
+    transition:border-color .2s,background .2s}
+  #cuebar.show{display:flex}
+  #cuebar.cue-flash{background:rgba(255,255,255,.20);border-color:rgba(255,255,255,.42)}
   #status{position:absolute;left:22px;right:22px;top:36px;bottom:14px;display:none;align-items:center;justify-content:center;text-align:center;
-    color:rgba(255,255,255,.7);font-size:13px;line-height:1.5;z-index:3;background:rgba(0,0,0,.82);white-space:pre-line}
+    color:rgba(255,255,255,.7);font-size:13px;line-height:1.5;z-index:3;background:rgba(0,0,0,.82);white-space:pre-line;cursor:grab}
+  #pill{position:absolute;inset:2px;border-radius:50%;background:rgba(0,0,0,.9);color:rgba(255,255,255,.9);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);display:none;align-items:center;justify-content:center;
+    cursor:pointer;transition:background .15s,box-shadow .18s,transform .1s}
+  #pill:hover{background:#000;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45);color:#fff}
+  #pill:active{transform:scale(.93)}
+  #pill.snap-flash{box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)}
+  #pill svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  body.collapsed #card{display:none}
+  body.collapsed #pill{display:flex}
 </style></head>
 <body>
-<div id="card">
+<div id="card" class="corner-notch">
   <div id="top">
     <button class="ib" id="x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="grip" title="Drag to move · snaps to corners"></div>
     <div class="grp">
       <button class="ib" id="reset" title="Reset from start"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.7L3 8"/><path d="M3 3v5h5"/></svg></button>
       <button class="ib" id="mic" title="Listening on/off"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span id="dot"></span></button>
       <button class="ib" id="play" title="Pause / resume"><svg id="playicon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+      <button class="ib" id="eye" title="Hide overlay (Ctrl+Alt+H)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
       <button class="ib" id="gear" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
     </div>
   </div>
   <div id="view"><div id="text"></div></div>
+  <div id="cuebar" title="Current stage cue"></div>
   <div id="status"></div>
+</div>
+<div id="pill" title="Show overlay (Ctrl+Alt+H) · Drag to move">
+  <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
 </div>
 <script src="/tracker.js"></script>
 <script src="/vosk.js"></script>
 <script>
-  const view = document.getElementById('view'), textEl = document.getElementById('text');
+  const card = document.getElementById('card'), topBar = document.getElementById('top'), pill = document.getElementById('pill');
+  const view = document.getElementById('view'), textEl = document.getElementById('text'), cueBar = document.getElementById('cuebar');
   const statusEl = document.getElementById('status'), dot = document.getElementById('dot');
-  let cfg = null, tracker = null, words = [], mode = 'track', playing = true, listening = true;
-  let shown = 0, lastN = 0, classicIdx = 0, scrollY = 0, last = 0, lastHypAt = 0, closing = false, recs = [];
+  let cfg = null, tracker = null, words = [], cueItems = [], spokenIndices = [], mode = 'track', playing = true, listening = true;
+  let shown = 0, lastN = -1, classicPos = 0, scrollY = 0, last = 0, lastHypAt = 0, closing = false, recs = [];
+  let collapsed = false, flashTimer = null, cueFlashTimer = null, activeCueText = '';
 
   const setStatus = (t) => { statusEl.textContent = t || ''; statusEl.style.display = t ? 'flex' : 'none'; };
+
+  /* Split script into whitespace, [bracketed stage cues], and spoken words */
+  function tokenizeScript(text) {
+    const tokens = [];
+    let i = 0;
+    const n = text.length;
+    while (i < n) {
+      if (/\s/.test(text[i])) {
+        let j = i + 1;
+        while (j < n && /\s/.test(text[j])) j++;
+        tokens.push({ text: text.slice(i, j), ws: true });
+        i = j;
+      } else if (text[i] === '[') {
+        let depth = 1, j = i + 1;
+        while (j < n && depth > 0) {
+          if (text[j] === '[') depth++;
+          else if (text[j] === ']') depth--;
+          j++;
+        }
+        tokens.push({ text: text.slice(i, j), cue: true });
+        i = j;
+      } else {
+        let j = i + 1;
+        while (j < n && !/\s/.test(text[j]) && text[j] !== '[') j++;
+        tokens.push({ text: text.slice(i, j), cue: false });
+        i = j;
+      }
+    }
+    return tokens;
+  }
 
   api.onSettings(async (c) => {
     cfg = c; mode = c.mode;
     textEl.style.fontSize = c.fontSize + 'px';
-    for (const p of c.text.split(/(\s+)/)) {
-      if (p === '') continue;
-      if (/^\s+$/.test(p)) { textEl.appendChild(document.createTextNode(p)); continue; }
-      const sp = document.createElement('span'); sp.className = 'w'; sp.textContent = p;
-      sp.onclick = () => jumpTo(words.indexOf(sp));          // click any word to put the reader there
+    for (const tok of tokenizeScript(c.text)) {
+      if (tok.ws) { textEl.appendChild(document.createTextNode(tok.text)); continue; }
+      const sp = document.createElement('span');
+      sp.className = tok.cue ? 'w cue' : 'w';
+      sp.textContent = tok.text;
+      const idx = words.length;
+      if (tok.cue) cueItems.push({ idx, text: tok.text });
+      sp.onclick = () => jumpTo(idx);                    // click any word to put the reader there
       textEl.appendChild(sp); words.push(sp);
     }
     tracker = new ScriptTracker.Tracker(words.map(w => w.textContent));
+    spokenIndices = Array.from(new Set(tracker.units.map(u => u.wi)));
+    shown = spokenIndices.length ? spokenIndices[0] : 0;
+    paint(Math.floor(shown + 1e-6));
     refreshIcons();
     last = performance.now(); requestAnimationFrame(tick);
     if (mode === 'track') startRecognition();
@@ -104,18 +178,52 @@
     tracker.feed(id, text, final);
   }
 
+  function updateCueBar(n) {
+    let curCue = '';
+    for (let i = 0; i < cueItems.length; i++) {
+      if (cueItems[i].idx <= n) curCue = cueItems[i].text;
+      else break;
+    }
+    if (curCue === activeCueText) return;
+    activeCueText = curCue;
+    if (curCue) {
+      cueBar.textContent = curCue;
+      cueBar.classList.add('show');
+      view.style.bottom = (cueBar.offsetHeight + 12) + 'px';
+      cueBar.classList.add('cue-flash');
+      clearTimeout(cueFlashTimer);
+      cueFlashTimer = setTimeout(() => cueBar.classList.remove('cue-flash'), 350);
+    } else {
+      cueBar.classList.remove('show');
+      cueBar.textContent = '';
+      view.style.bottom = '14px';
+    }
+  }
+
   function paint(n) {
     if (n === lastN) return;
-    if (n > lastN) for (let i = lastN; i < n; i++) words[i].classList.add('done');
-    else for (let i = n; i < lastN; i++) words[i].classList.remove('done');
+    const prev = Math.max(0, lastN);
+    if (n > prev) for (let i = prev; i < n; i++) words[i].classList.add('done');
+    else for (let i = n; i < prev; i++) words[i].classList.remove('done');
     lastN = n;
+    updateCueBar(n);
   }
 
   function tick(t) {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
     let target;
-    if (mode === 'classic') { if (playing) classicIdx = Math.min(words.length, classicIdx + (cfg.wpm / 60) * dt); target = classicIdx; }
-    else target = tracker.doneWords;
+    if (mode === 'classic') {
+      if (playing && !collapsed && spokenIndices.length) {
+        classicPos = Math.min(spokenIndices.length, classicPos + (cfg.wpm / 60) * dt);
+      }
+      if (!spokenIndices.length) target = words.length;
+      else {
+        const k = Math.floor(classicPos);
+        target = k >= spokenIndices.length ? words.length : spokenIndices[k] + (classicPos - k);
+      }
+    } else {
+      target = tracker.doneWords;
+    }
     const diff = target - shown;
     if (diff > 30 || diff < -0.5) shown = target;                       // resync / reset: snap
     else if (diff > 0) shown = Math.min(target, shown + Math.max(6, diff * 8) * dt);   // glide
@@ -127,16 +235,40 @@
       view.scrollTop = scrollY;
     }
     dot.classList.toggle('live', mode === 'track' && listening && t - lastHypAt < 700);
-    const finished = mode === 'classic' ? classicIdx >= words.length : tracker.finished;
-    if (finished && !closing && words.length) { closing = true; setTimeout(() => api.closeOverlay(), 1500); }
+    const finished = spokenIndices.length > 0 && (mode === 'classic' ? classicPos >= spokenIndices.length : tracker.finished);
+    if (finished && !closing && !collapsed) {
+      closing = true;
+      setTimeout(() => { if (!collapsed && closing) api.closeOverlay(); }, 1500);
+    }
     requestAnimationFrame(tick);
   }
 
   function jumpTo(i) {
     i = Math.max(0, Math.min(words.length, i));
-    if (mode === 'classic') classicIdx = i; else tracker.setWord(i);
-    shown = i; closing = false;
+    if (mode === 'classic') {
+      const si = spokenIndices.findIndex(wi => wi >= i);
+      classicPos = si < 0 ? spokenIndices.length : si;
+      shown = si < 0 ? words.length : spokenIndices[si];
+    } else {
+      tracker.setWord(i);
+      shown = tracker.doneWords;
+    }
+    closing = false;
   }
+
+  function stepSpoken(delta) {
+    if (mode === 'classic') {
+      classicPos = Math.max(0, Math.min(spokenIndices.length, Math.floor(classicPos) + delta));
+      shown = classicPos >= spokenIndices.length ? words.length : spokenIndices[Math.floor(classicPos)];
+      closing = false;
+    } else {
+      const curSpoken = spokenIndices.findIndex(wi => wi >= lastN);
+      const base = curSpoken < 0 ? spokenIndices.length : curSpoken;
+      const next = Math.max(0, Math.min(spokenIndices.length, base + delta));
+      jumpTo(next >= spokenIndices.length ? words.length : spokenIndices[next]);
+    }
+  }
+
   function refreshIcons() {
     document.getElementById('mic').classList.toggle('off', !listening);
     document.getElementById('mic').style.display = mode === 'track' || recs.length ? '' : 'none';
@@ -147,17 +279,90 @@
   function cmd(c) {
     if (c === 'toggle') { playing = !playing; if (playing && mode === 'classic') setStatus(''); }
     if (c === 'mic') listening = !listening;
-    if (c === 'reset') { if (mode === 'classic') classicIdx = 0; else tracker.reset(); shown = 0; closing = false; paint(0); scrollY = 0; }
-    if (c === 'ahead') jumpTo(lastN + 8);
+    if (c === 'reset') {
+      if (mode === 'classic') classicPos = 0; else tracker.reset();
+      shown = spokenIndices.length ? spokenIndices[0] : 0;
+      closing = false; paint(Math.floor(shown + 1e-6)); scrollY = 0;
+    }
+    if (c === 'ahead') stepSpoken(8);
     if (c === 'faster') cfg.wpm = Math.min(400, cfg.wpm + 10);
     if (c === 'slower') cfg.wpm = Math.max(30, cfg.wpm - 10);
     refreshIcons();
   }
   api.onCmd(cmd);
+
+  /* Overlay state: collapse/expand and corner-snap visual styling */
+  api.onOverlayState((st) => {
+    collapsed = !!st.collapsed;
+    document.body.classList.toggle('collapsed', collapsed);
+    card.className = st.corner ? 'corner-' + st.corner : 'corner-float';
+    if (!collapsed && activeCueText) view.style.bottom = (cueBar.offsetHeight + 12) + 'px';
+    if (st.snapFlash) {
+      const el = collapsed ? pill : card;
+      el.classList.add('snap-flash');
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => { card.classList.remove('snap-flash'); pill.classList.remove('snap-flash'); }, 260);
+    }
+  });
+
+  /* Expanded window dragging from header bar, margins, or status overlay */
+  let cardDragId = null;
+  function beginCardDrag(e) {
+    if (e.button !== 0 || e.target.closest('.ib') || e.target.closest('.w')) return;
+    cardDragId = e.pointerId;
+    card.setPointerCapture(e.pointerId);
+    topBar.classList.add('dragging');
+    api.dragStart();
+  }
+  topBar.addEventListener('pointerdown', beginCardDrag);
+  cueBar.addEventListener('pointerdown', beginCardDrag);
+  statusEl.addEventListener('pointerdown', beginCardDrag);
+  card.addEventListener('pointerdown', (e) => {
+    if (e.target === card) beginCardDrag(e);
+  });
+  card.addEventListener('pointermove', (e) => { if (cardDragId !== null) api.dragMove(); });
+  const finishCardDrag = () => {
+    if (cardDragId === null) return;
+    try { card.releasePointerCapture(cardDragId); } catch {}
+    cardDragId = null;
+    topBar.classList.remove('dragging');
+    api.dragEnd();
+  };
+  card.addEventListener('pointerup', finishCardDrag);
+  card.addEventListener('pointercancel', finishCardDrag);
+
+  /* Collapsed eye pill: tap to expand, drag (>4px) to move & snap to corners */
+  let pillDown = null, pillDragging = false;
+  pill.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    pillDown = { id: e.pointerId, x: e.screenX, y: e.screenY };
+    pillDragging = false;
+    pill.setPointerCapture(e.pointerId);
+  });
+  pill.addEventListener('pointermove', (e) => {
+    if (!pillDown) return;
+    if (!pillDragging && Math.hypot(e.screenX - pillDown.x, e.screenY - pillDown.y) > 4) {
+      pillDragging = true;
+      api.dragStart();
+    }
+    if (pillDragging) api.dragMove();
+  });
+  const finishPill = () => {
+    if (!pillDown) return;
+    try { pill.releasePointerCapture(pillDown.id); } catch {}
+    const wasDrag = pillDragging;
+    pillDown = null; pillDragging = false;
+    if (wasDrag) api.dragEnd();
+    else api.toggleCollapse();
+  };
+  pill.addEventListener('pointerup', finishPill);
+  pill.addEventListener('pointercancel', finishPill);
+
   document.getElementById('x').onclick = () => api.closeOverlay();
   document.getElementById('reset').onclick = () => cmd('reset');
   document.getElementById('mic').onclick = () => cmd('mic');
   document.getElementById('play').onclick = () => cmd('toggle');
+  document.getElementById('eye').onclick = () => api.toggleCollapse();
   document.getElementById('gear').onclick = () => api.openSettings();
-  addEventListener('wheel', e => jumpTo(lastN + Math.sign(e.deltaY) * 3));
+  addEventListener('wheel', e => { if (!collapsed) stepSpoken(Math.sign(e.deltaY) * 3); });
 </script></body></html>

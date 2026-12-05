@@ -13,7 +13,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "node test/sim.js && node test/lag.js && node test/scenarios.js"
+    "test": "node test/sim.js && node test/lag.js && node test/scenarios.js && node test/brackets.js && node test/oov.js"
   },
   "devDependencies": {
     "electron": "^33.0.0",

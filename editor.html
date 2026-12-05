@@ -41,8 +41,8 @@
     </label>
     <label id="engineWrap">Recognition
       <select id="engine">
-        <option value="locked">Script-locked (recommended)</option>
-        <option value="both">Script-locked + open vocabulary (most robust, more CPU)</option>
+        <option value="both">Script-locked + open vocabulary (recommended)</option>
+        <option value="locked">Script-locked only (lower CPU)</option>
         <option value="open">Open vocabulary only</option>
       </select>
     </label>
@@ -54,18 +54,20 @@
     <label>Height <input type="number" id="height" value="130" min="90" max="400" style="width:70px"></label>
     <label>Show on <select id="display"></select></label>
   </div>
-  <div class="row"><label><input type="checkbox" id="hide" checked> Invisible to screen share / recording (PowerPoint, Teams, Zoom, OBS)</label></div>
+  <div class="row"><label><input type="checkbox" id="hide" checked> Invisible to screen share / recording (overlay &amp; editor — PowerPoint, Teams, Zoom, OBS)</label></div>
   <div id="err"></div>
   <div class="row"><button id="go">Start reading</button>
-    <small>Ctrl+Alt+Space pause · M mic · → skip 8 words · ← reset · Q close · click a word to jump there</small></div>
+    <small>Ctrl+Alt+Space pause · M mic · H show/hide · → skip 8 words · ← reset · Q close · drag bar to snap to corners · [notes] skipped</small></div>
 <script>
   const $ = id => document.getElementById(id);
   const KEYS = ['mode','engine','speed','font','width','height','hide'];
   const saved = JSON.parse(localStorage.getItem('opts') || '{}');
   KEYS.forEach(k => { if (saved[k] !== undefined) { const el = $(k); el.type === 'checkbox' ? el.checked = saved[k] : el.value = saved[k]; } });
   $('text').value = localStorage.getItem('script') || '';
+  api.setCaptureProtection($('hide').checked);
   const save = () => { const o = {}; KEYS.forEach(k => { const el = $(k); o[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem('opts', JSON.stringify(o)); };
   document.addEventListener('change', save);
+  $('hide').addEventListener('change', () => api.setCaptureProtection($('hide').checked));
   $('text').addEventListener('input', () => localStorage.setItem('script', $('text').value));
   function layout() {
     const track = $('mode').value === 'track';
